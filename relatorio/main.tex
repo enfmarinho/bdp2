@@ -48,7 +48,7 @@
 
 \newpage
 
-\section{Implementação}
+\section{Metodologia}
 
 O trabalho procura estações do INMET com temperatura mínima e máxima parecidas
 entre si, de 2000 a 2026. A latitude e a longitude não entram nessa conta. Elas
@@ -58,13 +58,21 @@ só são usadas no mapa, para ler o resultado.
 
 Cada CSV é uma estação em um ano. O \textit{mapper} lê o arquivo inteiro pela
 entrada padrão. Os arquivos são menores que um bloco, então cada um chega
-completo. A chave de saída é o código WMO, e o \textit{reducer} junta os anos
-da mesma estação.
+completo. O streaming cola o deslocamento do byte na frente da linha. No
+script, \texttt{stream.map.input.ignoreKey=true} faz o \textit{mapper} receber
+o CSV como está no arquivo.
+
+A chave de saída é o código WMO. A latitude não serve para juntar os anos: no
+Farol de Santana, o arquivo de 2019 traz $-2{,}270811$ e o de 2021 traz
+$-2{,}27083332$. É o mesmo ponto, com arredondamento diferente. O
+\textit{reducer} junta os anos do mesmo código.
 
 A data aparece como \texttt{2003-02-24} nos arquivos antigos e como
 \texttt{2020/01/01} nos novos. O decimal usa vírgula. Campo vazio e o valor
-$-9999$ foram ignorados. De cada mês fica a menor temperatura mínima da hora
-anterior e a maior temperatura máxima da hora anterior.
+$-9999$ foram ignorados. Em parte dos arquivos de 2019 o cabeçalho vem como
+\texttt{ESTAC?O}, com o acento trocado por interrogação. O nome da estação
+ainda é lido. De cada mês fica a menor temperatura mínima da hora anterior e a
+maior temperatura máxima da hora anterior.
 
 O ponto da estação tem 648 atributos: 27 anos, 12 meses, mínima e depois
 máxima. Isto é, $27 \times 12 \times 2 = 648$.
@@ -76,11 +84,12 @@ máxima. Isto é, $27 \times 12 \times 2 = 648$.
     \item Mês sem dado em ano nenhum: a estação sai do conjunto.
 \end{itemize}
 
-Foram lidos 10687 arquivos, de 704 estações. Ficaram 625. Outras 78 saíram
-porque faltava algum mês na série inteira. Novembro e dezembro foram os que
-mais faltaram, em 70 e 67 estações. O arquivo de 2026 termina em 31 de outubro,
-e uma estação nova pode falhar nos dois meses ao mesmo tempo. A Criosfera
-também foi removida: a latitude do arquivo é $-84$, fora do Brasil.
+Foram lidos 10687 arquivos. Desses, 398 não tinham temperatura mínima nem
+máxima, e o \textit{mapper} não emitiu linha. Os outros formam 704 estações.
+Saíram 79 e ficaram 625. Das 79, 78 não têm algum mês em ano nenhum: novembro
+falta em 70 e dezembro em 67, os dois meses que mais faltam. O arquivo de 2026
+termina em 31 de outubro, e uma estação nova pode falhar nos dois ao mesmo
+tempo. A que resta é a Criosfera: a latitude do arquivo é $-84$, fora do Brasil.
 
 \subsection{\textit{K-means}}
 
@@ -89,13 +98,58 @@ graus Celsius. Foi usado $k = 8$. Os centróides iniciais são 8 estações
 sorteadas, com semente fixa.
 
 O \textit{mapper} envia cada estação ao centróide mais próximo. O
-\textit{reducer} substitui o centróide pela média do grupo. Se o grupo fica
-vazio, o centróide anterior é repetido, para o valor de $k$ não cair. O laço
-para quando o centróide, impresso com 4 casas decimais, não muda. Isso ocorreu
-na iteração 14.
+\textit{reducer} substitui o centróide pela média do grupo. O laço está no
+\texttt{INMET\_kmeans.sh}, com um só \textit{reducer} por iteração, para a
+média dos grupos sair no mesmo arquivo e na ordem $0, \ldots, k-1$. Se um
+grupo fica vazio, o centróide anterior é repetido, para o valor de $k$ não
+cair. O laço para quando o centróide, impresso com 4 casas decimais, não muda.
+Isso ocorreu na iteração 14.
 
-O \textit{mapper} e o \textit{reducer} estão em
-\texttt{Distributed/examples/INMET/}.
+\section{Organização}
+
+Os programas ficam em \texttt{Distributed/examples/INMET/}. O Hadoop só executa
+quatro deles. Os outros dois rodam fora do cluster.
+
+\begin{itemize}
+    \item \texttt{timeline\_mapper.py} lê um CSV inteiro e emite uma linha por
+          ano. A chave é o código WMO. O valor traz ano, latitude, longitude,
+          UF, nome e 24 números: mínima e máxima de janeiro a dezembro. Mês sem
+          as duas medidas fica vazio.
+    \item \texttt{timeline\_reducer.py} recebe os anos da mesma estação, já
+          agrupados pela chave, e monta o ponto de 648 valores. A saída é
+          \texttt{codigo;nome;uf;lat;lon}, um tab, e os 648 números.
+    \item \texttt{kmeans\_mapper.py} lê os centróides da iteração anterior no
+          HDFS e emite o número do grupo e o vetor da estação.
+    \item \texttt{kmeans\_reducer.py} troca cada centróide pela média do grupo.
+          Há um único \textit{reducer}, então os oito centróides saem no mesmo
+          arquivo, na ordem $0, \ldots, k-1$, com 4 casas decimais.
+    \item \texttt{initial\_centroids.py} sorteia $k$ estações do
+          pré-processamento, com semente fixa, e grava a iteração 0.
+    \item \texttt{plotar.py} lê o pré-processamento e os centróides finais e
+          gera o mapa e as curvas.
+\end{itemize}
+
+O laço está em \texttt{Distributed/INMET\_kmeans.sh}. O começo do arquivo é o
+da disciplina: sobe o Hadoop no Slurm. Depois o script copia \texttt{../INMET}
+para o HDFS, roda o pré-processamento, sorteia os centróides e repete o
+\textit{k-means} até o arquivo de centróides não mudar, no máximo 20 vezes.
+\texttt{k} vale 8.
+
+Para rodar no NPAD, o \texttt{hadoop.sif} fica em \texttt{Distributed/} e os
+CSVs descompactados ficam em \texttt{../INMET}. De dentro de
+\texttt{Distributed/}:
+
+\begin{center}
+\texttt{sbatch INMET\_kmeans.sh}
+\end{center}
+
+Os centróides finais aparecem no fim do log. Para os gráficos, basta baixar o
+pré-processamento e o último arquivo de centróides e chamar \texttt{plotar.py}
+nessa pasta.
+
+O mesmo cálculo, sem o cluster, está em \texttt{rodar\_local.py}. Ele lê
+\texttt{INMET.tar.gz}, grava \texttt{resultados/} e chama o \texttt{plotar.py}.
+As figuras deste relatório saíram daí.
 
 \section{Resultados}
 
@@ -126,14 +180,19 @@ estações estão, e a Figura~\ref{fig:curvas} mostra a curva de cada grupo.
 O grupo 6 quase não varia no ano: mínima em torno de 21\,$^\circ$C e máxima em
 torno de 33\,$^\circ$C. Nele estão Manaus, Belém, Fortaleza, Natal, Recife e
 Salvador. O grupo 2 é o interior quente. A máxima de setembro passa de
-38\,$^\circ$C, como em Palmas, Teresina, Petrolina e Cuiabá. O grupo 3 é o
-interior de São Paulo, por exemplo Presidente Prudente e Barretos, com mínima
-de inverno perto de 6\,$^\circ$C e máxima de primavera ainda alta. O grupo 4 é
-a serra. A mínima de julho fica abaixo de 0\,$^\circ$C, em São Joaquim, Lages
-e Campos do Jordão. O grupo 8 é o Sul fora dessa serra, com inverno frio e
-verão quente: Curitiba, Passo Fundo e Pelotas. São Paulo, Belo Horizonte e
-Brasília ficaram no grupo 1, em que a noite de inverno esfria e a máxima
-continua alta. O Rio de Janeiro, Vitória e Goiânia ficaram no grupo 7.
+38\,$^\circ$C, como em Palmas, Teresina, Petrolina e Cuiabá. O grupo 3 junta o
+interior de São Paulo, Mato Grosso do Sul e o entorno, por exemplo Presidente
+Prudente, Barretos e Campo Grande. A mínima de inverno fica perto de
+6\,$^\circ$C e a máxima de primavera ainda passa de 37\,$^\circ$C. O grupo 4 é
+a serra do Sul e do Sudeste. A mínima de julho fica abaixo de 0\,$^\circ$C, em
+São Joaquim, Lages e Campos do Jordão. A Barra do Chuí, no extremo sul, também
+caiu nesse grupo. O grupo 8 é o Sul fora dessa serra, com inverno frio e verão
+quente: Curitiba, Passo Fundo e Pelotas. São Paulo, Brasília e as estações
+de Belo Horizonte na Pampulha e no Cercadinho ficaram no grupo 1, em que a
+noite de inverno esfria e a máxima continua alta. O Rio de Janeiro, Vitória e
+Goiânia ficaram no grupo 7. Santo Agostinho, também em Belo Horizonte, tem
+cerca de dois anos de medição e caiu no grupo 7. É o mesmo efeito da série
+curta de Porto Alegre, comentado mais abaixo.
 
 \begin{figure}[H]
     \centering
