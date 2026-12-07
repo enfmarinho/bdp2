@@ -70,9 +70,10 @@ CLIENT="$JOB_ROOT/bin/client.sh"
 
 "$CLIENT" /opt/hadoop/bin/hdfs dfs -put -f ../INMET "/input/"
 
+"$CLIENT" hdfs fsck /
+
 echo "----------------------------------------------------"
 
-# ignoreKey: sem isso o mapper recebe "byte<TAB>linha"
 "$CLIENT" /opt/hadoop/bin/hadoop jar /opt/hadoop/share/hadoop/tools/lib/hadoop-streaming-3.4.1.jar \
   -D mapreduce.job.name=INMET_preprocess \
   -D stream.map.input.ignoreKey=true \
@@ -83,7 +84,8 @@ echo "----------------------------------------------------"
   -reducer 'python3 timeline_reducer.py'
 
 "$CLIENT" /opt/hadoop/bin/hdfs dfs -getmerge "/preprocess" /hadoop-shared/preprocess.txt
-wc -l "$RUN_DIR/preprocess.txt"
+cat "$RUN_DIR/preprocess.txt"
+echo "Preprocessing results: $RUN_DIR/preprocess.txt"
 
 echo "----------------------------------------------------"
 
