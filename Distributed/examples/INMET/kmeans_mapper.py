@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 # Para cada estacao, acha o centroide mais proximo e emite
 # o numero do grupo e o vetor da estacao.
-# Os centroides estao no HDFS, em /iterations/<iteracao>/part-*
 
 import io
 import os
@@ -19,7 +18,6 @@ def parse_centroides(texto):
         linha = linha.strip()
         if linha == "":
             continue
-        # a iteracao 0 nao tem id; as outras vem "id \t numeros"
         if "\t" in linha:
             linha = linha.split("\t", 1)[1]
         numeros = []

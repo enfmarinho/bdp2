@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-# Le um arquivo inteiro do INMET (o professor disse que o arquivo
-# cabe num bloco, entao o mapper recebe o arquivo completo) e
+# Le um arquivo inteiro do INMET
 # calcula a temperatura minima e maxima de cada mes daquele ano.
 
 import sys
@@ -15,7 +14,6 @@ def simplificar(texto):
 
 
 def numero(texto):
-    # campo vazio ou -9999 = dado faltando, a gente ignora
     texto = texto.strip()
     if texto == "" or texto == "-9999":
         return None
@@ -24,7 +22,6 @@ def numero(texto):
         valor = float(texto)
     except ValueError:
         return None
-    # temperatura absurda tambem e lixo de sensor
     if valor < -80 or valor > 60:
         return None
     return valor
@@ -104,8 +101,6 @@ def processar(texto):
             continue
 
         if not viu_cabecalho:
-            # o cabecalho de verdade tem varias colunas
-            # "DATA DE FUNDACAO" tambem comeca com DATA, mas so tem um ";"
             if simplificar(linha).startswith("DATA") and linha.count(";") > 5:
                 idx_min, idx_max = achar_colunas(linha)
                 viu_cabecalho = True

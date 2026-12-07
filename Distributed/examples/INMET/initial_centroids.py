@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Sorteia k estacoes do preprocessamento para serem
-# os centroides da iteracao 0. Roda dentro do container.
+# os centroides da iteracao 0
 
 import os
 import sys

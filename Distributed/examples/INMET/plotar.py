@@ -148,7 +148,6 @@ def plotar(pasta):
     fig.savefig(os.path.join(pasta, "curvas.png"), dpi=120)
     plt.close(fig)
 
-    # texto para eu montar o relatorio
     resumo = open(os.path.join(pasta, "resumo_grupos.txt"), "w", encoding="utf-8")
     grupos_arq = open(os.path.join(pasta, "grupos.txt"), "w", encoding="utf-8")
     grupos_arq.write("grupo\tcodigo\tnome\tuf\tlat\tlon\tdist\n")

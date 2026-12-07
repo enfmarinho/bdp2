@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Junta os varios anos da mesma estacao (mesmo codigo WMO)
+# Junta os varios anos da mesma estacao
 # e monta o ponto de 648 valores: de 2000 ate 2026,
 # 12 meses, minima e maxima. 27 * 12 * 2 = 648.
 

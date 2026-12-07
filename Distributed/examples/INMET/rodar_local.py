@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-# Roda o mesmo mapper e o mesmo reducer aqui na maquina,
-# sem o cluster. Serve para testar e gerar os graficos.
-# No NPAD o script e o INMET_kmeans.sh.
+# Roda o mesmo mapper e o mesmo reducer
+# serve para testar e gerar os graficos.
 
 import os
 import sys
