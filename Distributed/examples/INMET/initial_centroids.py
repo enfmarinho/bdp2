@@ -9,7 +9,7 @@ import random
 k = int(sys.argv[1])
 random.seed(10)
 
-bruto = os.popen("/opt/hadoop/bin/hdfs dfs -cat /preprocess/part-*").read().split("\n")
+bruto = os.popen("/opt/hadoop/bin/hdfs dfs -cat '/preprocess/part-*'").read().split("\n")
 
 pontos = []
 for linha in bruto:

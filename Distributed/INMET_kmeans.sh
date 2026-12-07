@@ -74,8 +74,11 @@ CLIENT="$JOB_ROOT/bin/client.sh"
 
 echo "----------------------------------------------------"
 
+# sem ignoreKey o mapper recebe "byte<TAB>linha" e o CSV quebra
 "$CLIENT" /opt/hadoop/bin/hadoop jar /opt/hadoop/share/hadoop/tools/lib/hadoop-streaming-3.4.1.jar \
   -D mapreduce.job.name=INMET_preprocess \
+  -D mapreduce.job.reduces=1 \
+  -D stream.map.input.ignoreKey=true \
   -files "examples/INMET/timeline_mapper.py","examples/INMET/timeline_reducer.py" \
   -input "/input/INMET" \
   -output "/preprocess" \
@@ -83,8 +86,8 @@ echo "----------------------------------------------------"
   -reducer 'python3 timeline_reducer.py'
 
 "$CLIENT" /opt/hadoop/bin/hdfs dfs -getmerge "/preprocess" /hadoop-shared/preprocess.txt
-cat "$RUN_DIR/preprocess.txt"
 echo "Preprocessing results: $RUN_DIR/preprocess.txt"
+wc -l "$RUN_DIR/preprocess.txt"
 
 echo "----------------------------------------------------"
 
@@ -103,13 +106,15 @@ echo "----------------------------------------------------"
 
 for i in $(seq 1 20);
 do
+    anterior=$((i - 1))
     "$CLIENT" hadoop jar /opt/hadoop/share/hadoop/tools/lib/hadoop-streaming-3.4.1.jar \
         -D mapreduce.job.reduces=1 \
         -D mapreduce.map.memory.mb=1024 \
         -D mapreduce.reduce.memory.mb=1024 \
+        -D stream.map.input.ignoreKey=true \
         -files "examples/INMET/kmeans_mapper.py","examples/INMET/kmeans_reducer.py" \
-        -mapper "python3 kmeans_mapper.py $(expr $i - 1)" \
-        -reducer "python3 kmeans_reducer.py $(expr $i - 1)" \
+        -mapper "python3 kmeans_mapper.py $anterior" \
+        -reducer "python3 kmeans_reducer.py $anterior" \
         -input /preprocess \
         -output /iterations/$i
 
@@ -117,7 +122,7 @@ do
 
     # diff devolve 1 quando os arquivos sao diferentes, e o set -e
     # derrubaria o job. Por isso o diff fica dentro do if.
-    if diff -q "$ITERATIONS/$i/part-00000" "$ITERATIONS/$(expr $i - 1)/part-00000" >/dev/null; then
+    if diff -q "$ITERATIONS/$i/part-00000" "$ITERATIONS/$anterior/part-00000" >/dev/null; then
         break
     fi
 done

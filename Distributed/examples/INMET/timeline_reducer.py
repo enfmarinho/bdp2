@@ -38,11 +38,11 @@ def reduzir_grupo(codigo, valores):
             melhor_ano = ano
             lat = lat_arq
             lon = lon_arq
-            uf = uf_arq
-            nome = nome_arq
+            uf = uf_arq or uf
+            nome = nome_arq or nome
         elif nome == "" and nome_arq != "":
             nome = nome_arq
-            uf = uf_arq
+            uf = uf_arq or uf
 
         nums = partes[5].split(",")
         while len(nums) < 24:

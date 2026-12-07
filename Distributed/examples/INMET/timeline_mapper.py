@@ -114,7 +114,7 @@ def processar(texto):
                 uf = limpar(valor)
             elif "CODIGO" in chave:
                 codigo = limpar(valor)
-            elif "ESTACAO" in chave:
+            elif chave.startswith("ESTAC"):
                 nome = limpar(valor)
             elif chave == "LATITUDE":
                 lat = valor

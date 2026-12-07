@@ -112,7 +112,7 @@ def plotar(pasta):
             label="Grupo %d (%d)" % (gid + 1, len(do_grupo)),
             alpha=0.85,
         )
-    ax.set_xlim(-75, -32)
+    ax.set_xlim(-76, -28)
     ax.set_ylim(-35, 6)
     ax.set_xlabel("Longitude")
     ax.set_ylabel("Latitude")

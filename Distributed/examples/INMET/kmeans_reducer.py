@@ -9,7 +9,7 @@ import sys
 
 
 def ler_hdfs(caminho):
-    comando = "/opt/hadoop/bin/hdfs dfs -cat " + caminho
+    comando = "/opt/hadoop/bin/hdfs dfs -cat '" + caminho + "'"
     return os.popen(comando).read()
 
 
