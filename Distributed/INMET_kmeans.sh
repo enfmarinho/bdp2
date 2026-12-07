@@ -70,14 +70,11 @@ CLIENT="$JOB_ROOT/bin/client.sh"
 
 "$CLIENT" /opt/hadoop/bin/hdfs dfs -put -f ../INMET "/input/"
 
-"$CLIENT" hdfs fsck /
-
 echo "----------------------------------------------------"
 
-# sem ignoreKey o mapper recebe "byte<TAB>linha" e o CSV quebra
+# ignoreKey: sem isso o mapper recebe "byte<TAB>linha"
 "$CLIENT" /opt/hadoop/bin/hadoop jar /opt/hadoop/share/hadoop/tools/lib/hadoop-streaming-3.4.1.jar \
   -D mapreduce.job.name=INMET_preprocess \
-  -D mapreduce.job.reduces=1 \
   -D stream.map.input.ignoreKey=true \
   -files "examples/INMET/timeline_mapper.py","examples/INMET/timeline_reducer.py" \
   -input "/input/INMET" \
@@ -86,7 +83,6 @@ echo "----------------------------------------------------"
   -reducer 'python3 timeline_reducer.py'
 
 "$CLIENT" /opt/hadoop/bin/hdfs dfs -getmerge "/preprocess" /hadoop-shared/preprocess.txt
-echo "Preprocessing results: $RUN_DIR/preprocess.txt"
 wc -l "$RUN_DIR/preprocess.txt"
 
 echo "----------------------------------------------------"
@@ -95,34 +91,30 @@ echo "Generating initial centroids..."
 K=8
 ITERATIONS="$RUN_DIR/iterations"
 
-# mkdir no host. O RUN_DIR esta montado no container em /hadoop-shared.
-mkdir -p "$ITERATIONS/0"
-"$CLIENT" /opt/hadoop/bin/hdfs dfs -mkdir -p /iterations/0
+"$CLIENT" mkdir -p $ITERATIONS/0
+"$CLIENT" hdfs dfs -mkdir -p /iterations/0
 
-"$CLIENT" python3 examples/INMET/initial_centroids.py $K > "$ITERATIONS/0/part-00000"
-"$CLIENT" /opt/hadoop/bin/hdfs dfs -put -f "/hadoop-shared/iterations/0/part-00000" /iterations/0/part-00000
+"$CLIENT" python3 examples/INMET/initial_centroids.py $K > $ITERATIONS/0/part-00000
+"$CLIENT" hdfs dfs -put -f $ITERATIONS/0/part-00000 /iterations/0/part-00000
 
 echo "----------------------------------------------------"
 
 for i in $(seq 1 20);
 do
-    anterior=$((i - 1))
     "$CLIENT" hadoop jar /opt/hadoop/share/hadoop/tools/lib/hadoop-streaming-3.4.1.jar \
         -D mapreduce.job.reduces=1 \
         -D mapreduce.map.memory.mb=1024 \
         -D mapreduce.reduce.memory.mb=1024 \
         -D stream.map.input.ignoreKey=true \
         -files "examples/INMET/kmeans_mapper.py","examples/INMET/kmeans_reducer.py" \
-        -mapper "python3 kmeans_mapper.py $anterior" \
-        -reducer "python3 kmeans_reducer.py $anterior" \
+        -mapper "python3 kmeans_mapper.py $(expr $i - 1)" \
+        -reducer "python3 kmeans_reducer.py $(expr $i - 1)" \
         -input /preprocess \
         -output /iterations/$i
 
-    "$CLIENT" /opt/hadoop/bin/hdfs dfs -get "/iterations/$i" "/hadoop-shared/iterations/$i"
+    "$CLIENT" hdfs dfs -get /iterations/$i $ITERATIONS/$i
 
-    # diff devolve 1 quando os arquivos sao diferentes, e o set -e
-    # derrubaria o job. Por isso o diff fica dentro do if.
-    if diff -q "$ITERATIONS/$i/part-00000" "$ITERATIONS/$anterior/part-00000" >/dev/null; then
+    if [ $(diff $ITERATIONS/$i/part-00000 $ITERATIONS/$(expr $i - 1)/part-00000 | wc -l) -eq 0 ]; then
         break
     fi
 done
