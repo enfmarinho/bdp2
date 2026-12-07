@@ -1,0 +1,159 @@
+\documentclass[a4paper,12pt]{article}
+
+\usepackage{fontspec}
+\setmainfont{lmroman10-regular.otf}[
+    BoldFont = lmroman10-bold.otf,
+    ItalicFont = lmroman10-italic.otf,
+    BoldItalicFont = lmroman10-bolditalic.otf
+]
+\setsansfont{lmsans10-regular.otf}[
+    BoldFont = lmsans10-bold.otf,
+    ItalicFont = lmsans10-oblique.otf
+]
+\setmonofont{lmmono10-regular.otf}
+
+\usepackage{polyglossia}
+\setmainlanguage{portuguese}
+
+\usepackage{graphicx}
+\usepackage{geometry}
+\usepackage{amsmath}
+\usepackage{hyperref}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{booktabs}
+
+\geometry{top=3cm,bottom=2cm,left=3cm,right=2cm}
+\hypersetup{hidelinks}
+\renewcommand{\figurename}{Figura}
+\renewcommand{\tablename}{Tabela}
+
+\graphicspath{{Imagens/}{../resultados/}}
+
+\begin{document}
+
+\begin{center}
+    \thispagestyle{empty}
+    \includegraphics[scale=0.05]{ufrn-brasao.png}
+
+    \textbf{\large Universidade Federal do Rio Grande do Norte}\\
+    \textbf{\large Sistemas Big Data DIM0198 - 2026.2} \\
+    [1cm]
+    \vspace*{2cm}
+    {\Huge Agrupamento de estações do INMET com \textit{k-means}}
+    \\[0.5cm]
+    \vfill
+    \normalsize Natal, 5 de dezembro de 2026.
+\end{center}
+
+\newpage
+
+\section{Implementação}
+
+O trabalho procura estações do INMET com temperatura mínima e máxima parecidas
+entre si, de 2000 a 2026. A latitude e a longitude não entram nessa conta. Elas
+só são usadas no mapa, para ler o resultado.
+
+\subsection{Pré-processamento}
+
+Cada CSV é uma estação em um ano. O \textit{mapper} lê o arquivo inteiro pela
+entrada padrão. Os arquivos são menores que um bloco, então cada um chega
+completo. A chave de saída é o código WMO, e o \textit{reducer} junta os anos
+da mesma estação.
+
+A data aparece como \texttt{2003-02-24} nos arquivos antigos e como
+\texttt{2020/01/01} nos novos. O decimal usa vírgula. Campo vazio e o valor
+$-9999$ foram ignorados. De cada mês fica a menor temperatura mínima da hora
+anterior e a maior temperatura máxima da hora anterior.
+
+O ponto da estação tem 648 atributos: 27 anos, 12 meses, mínima e depois
+máxima. Isto é, $27 \times 12 \times 2 = 648$.
+
+\begin{itemize}
+    \item Hora sem medição: a hora é ignorada.
+    \item Mês faltando em parte dos anos: o buraco é preenchido com a média
+          daquele mês nos anos em que a estação tem dado.
+    \item Mês sem dado em ano nenhum: a estação sai do conjunto.
+\end{itemize}
+
+Foram lidos 10687 arquivos, de 704 estações. Ficaram 625. Outras 78 saíram
+porque faltava algum mês na série inteira. Novembro e dezembro foram os que
+mais faltaram, em 70 e 67 estações. O arquivo de 2026 termina em 31 de outubro,
+e uma estação nova pode falhar nos dois meses ao mesmo tempo. A Criosfera
+também foi removida: a latitude do arquivo é $-84$, fora do Brasil.
+
+\subsection{\textit{K-means}}
+
+A distância é a euclidiana, sem normalizar, porque os 648 valores já estão em
+graus Celsius. Foi usado $k = 8$. Os centróides iniciais são 8 estações
+sorteadas, com semente fixa.
+
+O \textit{mapper} envia cada estação ao centróide mais próximo. O
+\textit{reducer} substitui o centróide pela média do grupo. Se o grupo fica
+vazio, o centróide anterior é repetido, para o valor de $k$ não cair. O laço
+para quando o centróide, impresso com 4 casas decimais, não muda. Isso ocorreu
+na iteração 14.
+
+O \textit{mapper} e o \textit{reducer} estão em
+\texttt{Distributed/examples/INMET/}.
+
+\section{Resultados}
+
+A Tabela~\ref{tab:grupos} resume os oito grupos. A mínima e a máxima são a
+média dos doze meses do centróide. A Figura~\ref{fig:mapa} mostra onde as
+estações estão, e a Figura~\ref{fig:curvas} mostra a curva de cada grupo.
+
+\begin{table}[H]
+    \centering
+    \caption{Média das mínimas e das máximas mensais de cada centróide.}
+    \label{tab:grupos}
+    \begin{tabular}{cccc}
+        \toprule
+        Grupo & Estações & Mínima ($^\circ$C) & Máxima ($^\circ$C) \\
+        \midrule
+        1 & 71  & 12 & 31 \\
+        2 & 134 & 19 & 36 \\
+        3 & 106 & 13 & 35 \\
+        4 & 33  &  6 & 28 \\
+        5 & 18  &  8 & 32 \\
+        6 & 86  & 21 & 33 \\
+        7 & 125 & 17 & 34 \\
+        8 & 52  &  8 & 32 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+O grupo 6 quase não varia no ano: mínima em torno de 21\,$^\circ$C e máxima em
+torno de 33\,$^\circ$C. Nele estão Manaus, Belém, Fortaleza, Natal, Recife e
+Salvador. O grupo 2 é o interior quente. A máxima de setembro passa de
+38\,$^\circ$C, como em Palmas, Teresina, Petrolina e Cuiabá. O grupo 3 é o
+interior de São Paulo, por exemplo Presidente Prudente e Barretos, com mínima
+de inverno perto de 6\,$^\circ$C e máxima de primavera ainda alta. O grupo 4 é
+a serra. A mínima de julho fica abaixo de 0\,$^\circ$C, em São Joaquim, Lages
+e Campos do Jordão. O grupo 8 é o Sul fora dessa serra, com inverno frio e
+verão quente: Curitiba, Passo Fundo e Pelotas. São Paulo, Belo Horizonte e
+Brasília ficaram no grupo 1, em que a noite de inverno esfria e a máxima
+continua alta. O Rio de Janeiro, Vitória e Goiânia ficaram no grupo 7.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.78\linewidth]{mapa.png}
+    \caption{\textsf{Estações do INMET separadas por grupo.}}
+    \label{fig:mapa}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{curvas.png}
+    \caption{\textsf{Mínima e máxima médias de cada mês, por grupo.}}
+    \label{fig:curvas}
+\end{figure}
+
+O grupo 5 não acompanha as estações antigas da mesma cidade. Porto Alegre --
+Belém Novo tem dois códigos. O B825 só tem 2025 e 2026 e caiu no grupo 5. O
+B807 e o Jardim Botânico (A801, com dados desde 2000) caíram no grupo 8. O ano
+sem medição é preenchido com a média do mês, então um junho atípico de uma
+série curta é repetido de 2000 a 2026. A máxima de junho desse grupo cai para
+cerca de 24\,$^\circ$C, e a estação nova se separa da estação antiga ao lado.
+
+\end{document}
