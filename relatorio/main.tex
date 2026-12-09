@@ -79,29 +79,42 @@
 
 \section{Metodologia}
 
-O trabalho procura estações do INMET com temperatura mínima e máxima parecidas
-entre si, de 2000 a 2026. A latitude e a longitude não entram nessa conta. Elas
-só são usadas no mapa, para ler o resultado.
+O trabalho procura agrupar estações do INMET a partir de suas temperaturas máximas e mínimas mensais. 
+Para isso foram usados dados do INMET de 2000 a 2026. Tal agrupamento é feito sem levar em conta a 
+latitude e a longitude das estações, apenas dados meteorológicos. 
+Desse modo podemos analizar a existência de zonas climáticas no Brasil.
 
 \subsection{Pré-processamento}
 
-Cada CSV é uma estação em um ano. O \textit{mapper} lê o arquivo inteiro pela
-entrada padrão. Os arquivos são menores que um bloco, então cada um chega
-completo. O streaming cola o deslocamento do byte na frente da linha. No
+O pré-processamento se dá por meio de um map reduce do Hadoop. 
+Temos como entrada arquivos CSV, cada um com dados de uma estação em um ano.
+O streaming cola o deslocamento do byte na frente da linha. No
 script, \texttt{stream.map.input.ignoreKey=true} faz o \textit{mapper} receber
 o CSV como está no arquivo.
 
-A chave de saída é o código WMO. A latitude não serve para juntar os anos: no
-Farol de Santana, o arquivo de 2019 traz $-2{,}270811$ e o de 2021 traz
-$-2{,}27083332$. É o mesmo ponto, com arredondamento diferente. O
-\textit{reducer} junta os anos do mesmo código.
+Usamos como chave da saída do \textit{mapper} o código WMO da estação.
+A latitude e a longitude não são usadas para agrupar os anos,
+pois podem ter pequenas diferenças de arredondamento. 
+Por exemplo, no Farol de Santana, o arquivo de 2019 traz 
+$-2{,}270811$ e o de 2021 traz $-2{,}27083332$, 
+mas ambos representam o mesmo ponto geográfico. 
+O \textit{reducer} então agrupa os anos com base no mesmo código WMO.
 
-A data aparece como \texttt{2003-02-24} nos arquivos antigos e como
-\texttt{2020/01/01} nos novos. O decimal usa vírgula. Campo vazio e o valor
-$-9999$ foram ignorados. Em parte dos arquivos de 2019 o cabeçalho vem como
-\texttt{ESTAC?O}, com o acento trocado por interrogação. O nome da estação
-ainda é lido. De cada mês fica a menor temperatura mínima da hora anterior e a
-maior temperatura máxima da hora anterior. O Código~\ref{cod:numero} mostra a
+Em relação à formatação dos dados fizemos os seguintes tratamentos:
+
+\begin{itemize}
+    \item Existem dois padrões diferentes de data nos arquivos CSV: 
+          nos arquivos antigos, a data vem como \texttt{2003-02-24}, 
+          enquanto nos novos, a data vem como \texttt{2020/01/01}.
+    \item Nos valores decimais, a vírgula é usada como separador decimal, 
+          por isso substituímos a vírgula por ponto para que o Python consiga interpretar os valores corretamente.
+    \item Campos vazios e o valor $-9999$ foram tratados como dados ausentes e foram descartados.
+    \item Em parte dos arquivos de 2019, o cabeçalho vem como \texttt{ESTAC?O}, 
+          com o acento trocado por interrogação, mas o nome da estação ainda é lido corretamente.
+\end{itemize}
+
+
+O Código~\ref{cod:numero} mostra a
 função que trata essa leitura: além de ignorar vazios e $-9999$ e converter a
 vírgula decimal, ela descarta valores fora da faixa física de
 $-80\,^\circ\text{C}$ a $60\,^\circ\text{C}$ (enquanto a seleção de colunas
@@ -122,14 +135,16 @@ def numero(texto):
     return valor
 \end{lstlisting}
 
-O ponto da estação tem 648 atributos: 27 anos, 12 meses, mínima e depois
-máxima. Isto é, $27 \times 12 \times 2 = 648$.
+Guardamos apenas a menor temperatura mínima e a maior temperatura máxima de cada mês. 
+Dado que temos 27 anos de dados, 12 meses por ano e duas medidas (mínima e máxima) por mês, 
+cada ponto (que representa uma estação) possui $27 \times 12 \times 2 = 648$ atributos.
+
+Fisemos o seguinte tratamento de dados faltantes:
 
 \begin{itemize}
-    \item Hora sem medição: a hora é ignorada.
-    \item Mês faltando em parte dos anos: o buraco é preenchido com a média
-          daquele mês nos anos em que a estação tem dado.
-    \item Mês sem dado em ano nenhum: a estação sai do conjunto.
+    \item Hora sem medição: a leitura é ignorada.
+    \item Um mes sem dado em um ano: o valor é preenchido com a média daquele mês nos anos em que a estação tem dado.
+    \item Mês sem dado em nenhum ano: a estação é removida do conjuto de dados analizados.
 \end{itemize}
 
 O Código~\ref{cod:imputacao} detalha como o \textit{reducer} aplica as duas
@@ -165,34 +180,90 @@ própria estação na montagem do vetor de 648 posições.
             vetor.append(tmax)
 \end{lstlisting}
 
-Foram lidos 10687 arquivos. Desses, 398 não tinham temperatura mínima nem
-máxima, e o \textit{mapper} não emitiu linha. Os outros formam 704 estações.
-Saíram 79 e ficaram 625. Das 79, 78 não têm algum mês em ano nenhum: novembro
-falta em 70 e dezembro em 67, os dois meses que mais faltam. O arquivo de 2026
-termina em 31 de outubro, e uma estação nova pode falhar nos dois ao mesmo
-tempo. A que resta é a Criosfera: a latitude do arquivo é $-84$, fora do Brasil.
+Estações removidas do conjunto de dados:
+
+Foram lidos 10687 arquivos, dos quais 398 não tinham temperatura mínima nem máxima 
+- e o \textit{mapper} não emitiu linha.
+Das 704 estações restantes, 79 foram removidas por não terem algum mês em ano nenhum.
+Dessas 79 estações, 78 não têm dados de algum mês detre todos os anos analizados: 
+novembro falta em 70 e dezembro em 67, os dois meses que mais faltam.
+Uma estação apresenta latitute de $-84$, que é fora do Brasil, e foi removida do conjunto de dados.
 
 \subsection{\textit{K-means}}
 
-A distância é a euclidiana, sem normalizar, porque os 648 valores já estão em
-graus Celsius. Foi usado $k = 8$. Os centróides iniciais são 8 estações
-sorteadas, com semente fixa.
+Foi usado o algoritmo \textit{k-means} para agrupar as estações. 
+A distância usada é a euclidiana, sem normalizar, dado que os valores das 648 dimensões já estão na mesma unidade (graus Celsius).
+Foi usado $k = 8$. Os centróides iniciais são 8 estações sorteadas, com semente fixa.
 
-O \textit{mapper} envia cada estação ao centróide mais próximo. O
-\textit{reducer} substitui o centróide pela média do grupo. O laço está no
-\texttt{INMET\_kmeans.sh}, com um só \textit{reducer} por iteração, para a
-média dos grupos sair no mesmo arquivo e na ordem $0, \ldots, k-1$. Se um
-grupo fica vazio, o centróide anterior é repetido, para o valor de $k$ não
-cair. O laço para quando o centróide, impresso com 4 casas decimais, não muda.
-Isso ocorreu na iteração 14.
+\subsubsection{Mapper}
+
+O \textit{mapper} atribui a cada ponto o centroide mais próximo, como demonstrado so seguinte trecho:
+
+
+\begin{lstlisting}[language=Python, gobble=4, label={cod:atribuicao_centroide}, caption={Escolha do centroide em  \texttt{kmeans\_mapper.py}.}]
+    def mais_proximo(ponto, centroides):
+    melhor = 0
+    melhor_dist = None
+    for i, centro in enumerate(centroides):
+        dist = 0.0
+        for a, b in zip(ponto, centro):
+            dif = a - b
+            dist += dif * dif
+        if melhor_dist is None or dist < melhor_dist:
+            melhor_dist = dist
+            melhor = i
+    return melhor
+\end{lstlisting}
+
+E o agrupa de acordo, vide Código~\ref{cod:saida_mapper}:
+
+\begin{lstlisting}[language=Python, gobble=4, label={cod:saida_mapper}, caption={Output do mapper em  \texttt{kmeans\_mapper.py}.}]
+    entrada = io.TextIOWrapper(sys.stdin.buffer, encoding="utf-8", errors="replace")
+    for bruta in entrada:
+        bruta = bruta.strip()
+        if bruta == "" or "\t" not in bruta:
+            continue
+        _chave, vetor_txt = bruta.split("\t", 1)
+        ponto = [float(x) for x in vetor_txt.split(",") if x != ""]
+        grupo = mais_proximo(ponto, centroides)
+        print("%d\t%s" % (grupo, vetor_txt))
+\end{lstlisting}
+
+\subsubsection{Reducer}
+
+O reducer calcula o novo valor do centroide como a média dos pontos de seu grupo, ou mantêm o mesmo valor caso o grupo seja vazio:
+
+\begin{lstlisting}[language=Python, gobble=4, label={cod:recalculo_centroide}, caption={O reducer recalcula o valor do centroide \texttt{kmeans\_reducer.py}.}]
+    def media_do_grupo(pontos, antigo):
+    if not pontos:
+        return antigo[:]
+    dim = len(antigo)
+    soma = [0.0] * dim
+    for ponto in pontos:
+        for j in range(dim):
+            soma[j] += ponto[j]
+    n = float(len(pontos))
+    return [soma[j] / n for j in range(dim)]
+
+
+def calcular_novos(grupos, anteriores):
+    novos = []
+    for i, antigo in enumerate(anteriores):
+        novos.append(media_do_grupo(grupos.get(i, []), antigo))
+    return novos
+\end{lstlisting}
+
+A chamada das iterações do map reduce é feita por meio de um loop em \texttt{INMET\_kmeans.sh}, com um só \textit{reducer} por iteração, para a
+média dos grupos sair no mesmo arquivo e na ordem $0, \ldots, k-1$. A condição de parada das iterações é o valor (com 4 casas decimais) dos centroides permanece o mesmo da iteração anterior. A execução parou na iteração 14.
+
 
 \section{Organização}
 
-Os programas ficam em \texttt{Distributed/examples/INMET/}. O Hadoop só executa
-quatro deles. Os outros dois rodam fora do cluster.
+Os programas se encontram no diretório \texttt{Distributed/examples/INMET/}. O Hadoop executa apenas os quatro primeiros códigos. 
+Os outros dois rodam fora do cluster.
 
 \begin{itemize}
-    \item \texttt{timeline\_mapper.py} lê um CSV inteiro e emite uma linha por
+    \item \texttt{timeline\_mapper.py} lê um CSV inteiro com os dados meteorológicos brutos e emite uma linha por
           ano. A chave é o código WMO. O valor traz ano, latitude, longitude,
           UF, nome e 24 números: mínima e máxima de janeiro a dezembro. Mês sem
           as duas medidas fica vazio.
@@ -201,7 +272,7 @@ quatro deles. Os outros dois rodam fora do cluster.
           \texttt{codigo;nome;uf;lat;lon}, um tab, e os 648 números.
     \item \texttt{kmeans\_mapper.py} lê os centróides da iteração anterior no
           HDFS e emite o número do grupo e o vetor da estação.
-    \item \texttt{kmeans\_reducer.py} troca cada centróide pela média do grupo.
+    \item \texttt{kmeans\_reducer.py} recalcula cada centróide como a média do grupo.
           Há um único \textit{reducer}, então os oito centróides saem no mesmo
           arquivo, na ordem $0, \ldots, k-1$, com 4 casas decimais.
     \item \texttt{initial\_centroids.py} sorteia $k$ estações do
@@ -210,11 +281,11 @@ quatro deles. Os outros dois rodam fora do cluster.
           gera o mapa e as curvas.
 \end{itemize}
 
-O laço está em \texttt{Distributed/INMET\_kmeans.sh}. O começo do arquivo é o
-da disciplina: sobe o Hadoop no Slurm. Depois o script copia \texttt{../INMET}
-para o HDFS, roda o pré-processamento, sorteia os centróides e repete o
-\textit{k-means} até o arquivo de centróides não mudar, no máximo 20 vezes.
-\texttt{k} vale 8.
+O batch que chama a execução do mapr reduce se encontra em 
+\texttt{Distributed/INMET\_kmeans.sh}. O começo do arquivo segue o arquivo 
+fornecido sobe o Hadoop no Slurm. Em seguida o script faz a cópia 
+\texttt{../INMET} para o HDFS, roda o pré-processamento, sorteia os 
+centróides e repete o\textit{k-means} até o arquivo de centróides não mudar, no máximo 20 vezes.
 
 Para rodar no NPAD, o \texttt{hadoop.sif} fica em \texttt{Distributed/} e os
 CSVs descompactados ficam em \texttt{../INMET}. De dentro de
@@ -225,8 +296,8 @@ CSVs descompactados ficam em \texttt{../INMET}. De dentro de
 \end{center}
 
 Os centróides finais aparecem no fim do log. Para os gráficos, basta baixar o
-pré-processamento e o último arquivo de centróides e chamar \texttt{plotar.py}
-nessa pasta.
+pré-processamento e o último arquivo de centróides e chamar
+\texttt{plotar.py}nessa pasta.
 
 O mesmo cálculo, sem o cluster, está em \texttt{rodar\_local.py}. Ele lê
 \texttt{INMET.tar.gz}, grava \texttt{resultados/} e chama o \texttt{plotar.py}.
