@@ -1,19 +1,9 @@
 \documentclass[a4paper,12pt]{article}
 
-\usepackage{fontspec}
-\setmainfont{lmroman10-regular.otf}[
-    BoldFont = lmroman10-bold.otf,
-    ItalicFont = lmroman10-italic.otf,
-    BoldItalicFont = lmroman10-bolditalic.otf
-]
-\setsansfont{lmsans10-regular.otf}[
-    BoldFont = lmsans10-bold.otf,
-    ItalicFont = lmsans10-oblique.otf
-]
-\setmonofont{lmmono10-regular.otf}
-
-\usepackage{polyglossia}
-\setmainlanguage{portuguese}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\IfFileExists{portuges.ldf}{\usepackage[brazil]{babel}}{}
+\usepackage{lmodern}
 
 \usepackage{graphicx}
 \usepackage{geometry}
@@ -22,11 +12,44 @@
 \usepackage{float}
 \usepackage{caption}
 \usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{listings}
 
 \geometry{top=3cm,bottom=2cm,left=3cm,right=2cm}
 \hypersetup{hidelinks}
 \renewcommand{\figurename}{Figura}
 \renewcommand{\tablename}{Tabela}
+\renewcommand{\lstlistingname}{Código}
+
+\lstdefinestyle{codigo}{
+    basicstyle=\ttfamily\footnotesize,
+    backgroundcolor=\color{gray!6},
+    frame=single,
+    rulecolor=\color{gray!35},
+    keywordstyle=\bfseries\color{blue!60!black},
+    commentstyle=\itshape\color{green!40!black},
+    stringstyle=\color{orange!60!black},
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    numbersep=6pt,
+    xleftmargin=1.4em,
+    framexleftmargin=1.1em,
+    breaklines=true,
+    postbreak=\mbox{\textcolor{gray}{$\hookrightarrow$}\space},
+    keepspaces=true,
+    showstringspaces=false,
+    tabsize=4,
+    captionpos=t,
+    aboveskip=0.8\baselineskip,
+    belowskip=0.6\baselineskip,
+    literate=
+        {á}{{\'a}}1 {à}{{\`a}}1 {ã}{{\~a}}1 {â}{{\^a}}1
+        {é}{{\'e}}1 {ê}{{\^e}}1 {í}{{\'i}}1
+        {ó}{{\'o}}1 {ô}{{\^o}}1 {õ}{{\~o}}1
+        {ú}{{\'u}}1 {ç}{{\c{c}}}1
+        {Á}{{\'A}}1 {Ã}{{\~A}}1 {É}{{\'E}}1 {Ó}{{\'O}}1 {Ç}{{\c{C}}}1
+}
+\lstset{style=codigo}
 
 \graphicspath{{Imagens/}{../resultados/}}
 
@@ -37,11 +60,17 @@
     \includegraphics[scale=0.05]{ufrn-brasao.png}
 
     \textbf{\large Universidade Federal do Rio Grande do Norte}\\
-    \textbf{\large Sistemas Big Data DIM0198 - 2026.2} \\
-    [1cm]
+    \textbf{\large Sistemas Big Data DIM0198 - 2026.2} \\[1cm]
     \vspace*{2cm}
     {\Huge Agrupamento de estações do INMET com \textit{k-means}}
     \\[0.5cm]
+    \vspace{1.5cm}
+    {\large
+        Eduardo Nestor Ferreira Marinho\\
+        Kael Amir Pina Paraguassu Silva\\
+        Matheus Leão de Carvalho\\
+        Samuel Morais da Rocha e Silva
+    }
     \vfill
     \normalsize Natal, 5 de dezembro de 2026.
 \end{center}
@@ -72,7 +101,26 @@ A data aparece como \texttt{2003-02-24} nos arquivos antigos e como
 $-9999$ foram ignorados. Em parte dos arquivos de 2019 o cabeçalho vem como
 \texttt{ESTAC?O}, com o acento trocado por interrogação. O nome da estação
 ainda é lido. De cada mês fica a menor temperatura mínima da hora anterior e a
-maior temperatura máxima da hora anterior.
+maior temperatura máxima da hora anterior. O Código~\ref{cod:numero} mostra a
+função que trata essa leitura: além de ignorar vazios e $-9999$ e converter a
+vírgula decimal, ela descarta valores fora da faixa física de
+$-80\,^\circ\text{C}$ a $60\,^\circ\text{C}$ (enquanto a seleção de colunas
+descarta a temperatura do ponto de orvalho).
+
+\begin{lstlisting}[language=Python, label={cod:numero}, caption={Conversão e filtragem de temperaturas em \texttt{timeline\_mapper.py}.}]
+def numero(texto):
+    texto = texto.strip()
+    if texto == "" or texto == "-9999":
+        return None
+    texto = texto.replace(",", ".")
+    try:
+        valor = float(texto)
+    except ValueError:
+        return None
+    if valor < -80 or valor > 60:
+        return None
+    return valor
+\end{lstlisting}
 
 O ponto da estação tem 648 atributos: 27 anos, 12 meses, mínima e depois
 máxima. Isto é, $27 \times 12 \times 2 = 648$.
@@ -83,6 +131,39 @@ máxima. Isto é, $27 \times 12 \times 2 = 648$.
           daquele mês nos anos em que a estação tem dado.
     \item Mês sem dado em ano nenhum: a estação sai do conjunto.
 \end{itemize}
+
+O Código~\ref{cod:imputacao} detalha como o \textit{reducer} aplica as duas
+últimas regras: estações com qualquer mês ausente em todos os anos são
+eliminadas e, para as demais, as lacunas parciais recebem a média mensal da
+própria estação na montagem do vetor de 648 posições.
+
+\begin{lstlisting}[language=Python, gobble=4, label={cod:imputacao}, caption={Descarte de estações incompletas e preenchimento mensal em \texttt{timeline\_reducer.py}.}]
+    # se algum mes (jan..dez) nao aparece em ano nenhum, elimina a estacao
+    meses_vazios = []
+    for mes in range(1, 13):
+        if qtd[mes] == 0:
+            meses_vazios.append(mes)
+    if meses_vazios:
+        return None, meses_vazios
+
+    media_min = [0.0] * 13
+    media_max = [0.0] * 13
+    for mes in range(1, 13):
+        media_min[mes] = soma_min[mes] / qtd[mes]
+        media_max[mes] = soma_max[mes] / qtd[mes]
+
+    vetor = []
+    for ano in range(ANO_INICIO, ANO_FIM + 1):
+        for mes in range(1, 13):
+            if (ano, mes) in dados:
+                tmin, tmax = dados[(ano, mes)]
+            else:
+                # ano sem esse mes: preenche com a media desse mes
+                tmin = media_min[mes]
+                tmax = media_max[mes]
+            vetor.append(tmin)
+            vetor.append(tmax)
+\end{lstlisting}
 
 Foram lidos 10687 arquivos. Desses, 398 não tinham temperatura mínima nem
 máxima, e o \textit{mapper} não emitiu linha. Os outros formam 704 estações.
